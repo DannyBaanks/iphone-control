@@ -178,6 +178,24 @@ impl Session {
         ))
     }
 
+    /// 诊断：团队里每张证书一行：序列号、machineName、状态、到期、公钥是否是本机私钥的。
+    /// 用来查几个签名端（PC 守护进程、iloader、手机上的 AppLoader）是不是共用一张证书。
+    pub async fn describe_certificates(&self) -> Result<Vec<String>> {
+        let keys = self.dir.local_public_keys();
+        let certs = self.inner.qh_list_certs(&self.team_id).await?.certificates;
+        Ok(certs
+            .iter()
+            .map(|c| {
+                let pk = c.cert_content.as_ref().and_then(|d| certificate_public_key(d.as_ref()));
+                let mine = pk.as_ref().is_some_and(|k| keys.contains(k));
+                format!(
+                    "{} machine={:?} id={:?} status={} expira={:?} llave_local={}",
+                    c.serial_number, c.machine_name, c.machine_id, c.status, c.expiration_date, mine
+                )
+            })
+            .collect())
+    }
+
     /// 把设备注册到团队（已注册则跳过）
     pub async fn ensure_device(&self, udid: &str, name: &str) -> Result<()> {
         self.inner.qh_ensure_device(&self.team_id, &name.to_owned(), &udid.to_owned()).await?;

@@ -256,7 +256,11 @@ impl CertificateIdentity {
         let pub_key_der_obj = priv_key.to_public_key().to_pkcs1_der()?.as_bytes().to_vec();
 
         for cert in certs {
-            if cert.machine_name.as_deref() == Some(machine_name) {
+            // ISyCo: certificates created by isideload (iloader on the PC, AppLoader on the
+            // phone) are listed by the QH API with machineName = None. With a shared key the
+            // public key alone identifies ours; accept None so we reuse it instead of
+            // revoking it (free accounts only get 2 certificates).
+            if cert.machine_name.as_deref() == Some(machine_name) || cert.machine_name.is_none() {
                 if let Some(cert_content) = &cert.cert_content {
                     let parsed_cert = X509Certificate::from_der(&cert_content)?;
                     if pub_key_der_obj == parsed_cert.public_key_data().as_ref() {

@@ -20,3 +20,7 @@ rsa.workspace = true
 x509-certificate.workspace = true
 uuid.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+rustls.workspace = true
