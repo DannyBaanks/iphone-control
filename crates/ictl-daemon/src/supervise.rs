@@ -607,6 +607,16 @@ impl Daemon {
             type Ready = (Option<String>, Result<Detached, DeviceError>, Option<LogStream>);
             let ddi: Result<Ready, (DeviceError, bool)> = async {
                 let mut t = device.open_tunnel().await.map_err(|e| (e, false))?;
+                // A running runner can outlive the image query service. Verify the
+                // recorded PID on this device before querying or mounting a DDI.
+                // The ordinary attach path still requires WDA to report ready.
+                if let Some(pid) = known
+                    && let Ok(processes) = t.processes().await
+                    && detached::is_wda(&processes, pid)
+                {
+                    t.close().await;
+                    return Ok((None, Ok(Detached::Adopted(pid)), None));
+                }
                 let r = ensure_ddi(&mut t, &cache, &url, user_dir.as_deref()).await;
                 let r = match r {
                     Ok(m) => {
