@@ -46,6 +46,7 @@ idevice = { version = "=0.1.68", default-features = false, features = [
     "installation_proxy",
     "springboardservices",
     "misagent",
+    "mobile_image_mounter",
     "xctest",
     # developer tools (IPHONE_CONTROL_DEV_TOOLS): os_trace logs, crash reports
     "syslog_relay",

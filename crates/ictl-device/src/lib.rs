@@ -36,6 +36,7 @@ use idevice::{
     installation_proxy::InstallationProxyClient,
     lockdown::LockdownClient,
     misagent::MisagentClient,
+    mobile_image_mounter::ImageMounter,
     provider::{IdeviceProvider, UsbmuxdProvider},
     rsd::RsdHandshake,
     springboardservices::{InterfaceOrientation, SpringBoardServicesClient},
@@ -347,6 +348,14 @@ pub struct Device {
     provider: Arc<UsbmuxdProvider>,
 }
 
+// CopyDevices also lists unrelated images and entries that are no longer mounted.
+fn mounted_developer_image(entry: &plist::Value) -> bool {
+    let Some(d) = entry.as_dictionary() else { return false };
+    d.get("IsMounted").and_then(plist::Value::as_boolean) == Some(true)
+        && d.get("MountPath").and_then(plist::Value::as_string) == Some("/System/Developer")
+        && matches!(d.get("DiskImageType").and_then(plist::Value::as_string), Some("Personalized" | "Developer"))
+}
+
 impl Device {
     /// `udid` 为空时取 usbmuxd 看到的第一台 USB 设备
     pub async fn find(udid: Option<&str>) -> Result<Self> {
@@ -458,6 +467,15 @@ impl Device {
         limit(ictl_l10n::tr!("读界面方向", "read interface orientation"), Duration::from_secs(2), async {
             let mut springboard = SpringBoardServicesClient::connect(&*self.provider).await?;
             Ok(Rotation::from_interface(springboard.get_interface_orientation().await?))
+        })
+        .await
+    }
+
+    /// A personalized DDI mounted via lockdown can be invisible to cryptexd.
+    pub async fn lockdown_ddi_mounted(&self) -> Result<bool> {
+        limit(ictl_l10n::tr!("查询开发者镜像", "query the developer disk image"), Duration::from_secs(5), async {
+            let mut mounter = ImageMounter::connect(&*self.provider).await?;
+            Ok(mounter.copy_devices().await?.iter().any(mounted_developer_image))
         })
         .await
     }
@@ -894,6 +912,26 @@ impl Tunnel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_live_developer_mount_can_skip_installation() {
+        let mut entry = plist::Dictionary::new();
+        let mounted = |d: &plist::Dictionary| mounted_developer_image(&plist::Value::Dictionary(d.clone()));
+        entry.insert("MountPath".into(), "/System/Developer".into());
+        entry.insert("DiskImageType".into(), "Personalized".into());
+        assert!(!mounted(&entry));
+        entry.insert("IsMounted".into(), false.into());
+        assert!(!mounted(&entry));
+        entry.insert("IsMounted".into(), true.into());
+        assert!(mounted(&entry));
+        entry.insert("DiskImageType".into(), "Developer".into());
+        assert!(mounted(&entry));
+        entry.insert("DiskImageType".into(), "Other".into());
+        assert!(!mounted(&entry));
+        entry.insert("DiskImageType".into(), "Personalized".into());
+        entry.insert("MountPath".into(), "/System/Other".into());
+        assert!(!mounted(&entry));
+    }
 
     #[test]
     fn springboard_interface_orientation_preserves_all_four_directions() {

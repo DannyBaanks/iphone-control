@@ -455,7 +455,7 @@ impl Daemon {
         g.preparing = Some(tokio::task::spawn_local(then_wake(wake, async move {
             let _lease = lease;
             let mut t = device.open_tunnel().await.map_err(|e| (e, false))?;
-            let r = ensure_ddi(&mut t, &cache, &url, user_dir.as_deref()).await;
+            let r = ensure_ddi(&device, &mut t, &cache, &url, user_dir.as_deref()).await;
             let stopped = match (&r, known) {
                 (Ok(_), Some(pid)) => Some((device.udid.clone(), detached::stop(&mut t, pid).await)),
                 _ => None,
@@ -617,7 +617,7 @@ impl Daemon {
                     t.close().await;
                     return Ok((None, Ok(Detached::Adopted(pid)), None));
                 }
-                let r = ensure_ddi(&mut t, &cache, &url, user_dir.as_deref()).await;
+                let r = ensure_ddi(&device, &mut t, &cache, &url, user_dir.as_deref()).await;
                 let r = match r {
                     Ok(m) => {
                         // 后台启动前先开系统日志流：认「Enable UI Automation」密码框靠它（见 WdaRunner::attach）
@@ -1057,11 +1057,18 @@ fn now_secs() -> u64 {
 /// 手机重启后开发者镜像可能掉了：没挂就挂上（返回挂上的版本），已挂载时只是一次查询。
 /// 错误带上「是不是挂载这一步」（才可能是缓存坏了）
 async fn ensure_ddi(
+    device: &Device,
     t: &mut Tunnel,
     cache: &std::path::Path,
     url: &str,
     user_dir: Option<&std::path::Path>,
 ) -> Result<Option<String>, (DeviceError, bool)> {
+    // Only a confirmed mount is conclusive. Older or unavailable lockdown
+    // services must still allow the normal cryptexd query and installation.
+    if let Ok(true) = device.lockdown_ddi_mounted().await {
+        tracing::info!("Developer disk image already mounted (MobileImageMounter)");
+        return Ok(None);
+    }
     if t.ddi_mounted().await.map_err(|e| (e, false))?.is_some() {
         return Ok(None);
     }
