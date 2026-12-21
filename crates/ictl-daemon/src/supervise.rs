@@ -10,6 +10,7 @@ use crate::core::{Daemon, DeviceProfile, Inner, close_hid, drop_tunnel};
 use crate::detached::{self, StoppedWda};
 use crate::machine::DeviceState;
 use crate::notify::Event;
+use crate::protocol::env;
 
 /// Three 10-second supervisor intervals. A missing background sample within this
 /// window can leave a verified gesture running, but can never authorize a new one.
@@ -969,10 +970,15 @@ impl Daemon {
                         crate::wda_pkg::ensure(&unsigned).await?;
                     }
                     let session = account.session().await.map_err(|e| e.to_string())?;
+                    let preserve = env::get(env::KEEP_CERTIFICATES).as_deref() == Some("1");
+                    if preserve && session.own_certificate_listed().await.map_err(|e| e.to_string())? != Some(true) {
+                        return Err("No matching signing certificate. Keeping existing certificates intact.".into());
+                    }
                     session.ensure_device(&device.udid, &name).await.map_err(|e| e.to_string())?;
                     std::fs::create_dir_all(&wda_dir).map_err(|e| e.to_string())?;
                     let tmp = wda_dir.join("WDA-signing.ipa");
-                    let signed = session.sign_ipa(&unsigned, &tmp, &device.udid).await.map_err(|e| e.to_string())?;
+                    let signed =
+                        session.sign_ipa(&unsigned, &tmp, &device.udid, !preserve).await.map_err(|e| e.to_string())?;
                     device.install(&tmp).await.map_err(|e| {
                         ictl_l10n::trf!(
                             "安装到手机失败(手机锁屏?)：{e}",
@@ -1068,6 +1074,25 @@ async fn ensure_ddi(
     if let Ok(true) = device.lockdown_ddi_mounted().await {
         tracing::info!("Developer disk image already mounted (MobileImageMounter)");
         return Ok(None);
+    }
+    // Use the configured tool only for the selected USB phone. A successful
+    // exit alone does not prove that iOS mounted a usable developer image.
+    if user_dir.is_none()
+        && let Some(path) = env::get(env::PYMOBILEDEVICE3)
+        && std::path::Path::new(&path).is_absolute()
+    {
+        let mut cmd = tokio::process::Command::new(path);
+        cmd.args(["mounter", "auto-mount", "--udid", &device.udid])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        let result = tokio::time::timeout(Duration::from_secs(120), cmd.status()).await;
+        if let Ok(true) = device.lockdown_ddi_mounted().await {
+            tracing::info!("Verified developer disk image after pymobiledevice3 auto-mount");
+            return Ok(None);
+        }
+        tracing::warn!(?result, "Developer image not confirmed after auto-mount, trying cryptexd");
     }
     if t.ddi_mounted().await.map_err(|e| (e, false))?.is_some() {
         return Ok(None);

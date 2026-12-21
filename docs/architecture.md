@@ -172,3 +172,11 @@
 - **签名证书**：每个账号目录有自己的私钥（`account/keys/<团队>/key.pem`）和对应的开发证书；免费团队同时最多两张，新建时满了 plume 会吊销一张，不挑是谁的，用它签的 App 在所有设备上都起不来，描述文件却仍有效。所以：读设备上的 WDA 描述文件时顺带离线判断里面有没有本机公钥的证书（`foreign_wda`）；每天的会话检查顺带联网查本机证书还在不在团队里（`own_cert`）。设备拒绝启动 WDA（只报 `unexpected response`）时，两者任一有问题就自动重签这台，同一台 6 小时内最多一次；都没问题就多半是还没信任开发者，留给用户。签名新建或吊销证书时写日志、推送。`doctor` 显示这两项。
 - 通知事件：重签失败、Apple ID 会话失效、需要输入自动化密码、WDA 恢复、自动解锁失败已停用、手机离线超过 10 分钟、恢复在线、签名证书换了。通知标题带上是哪台设备（设备名和型号，离线时用离线前记下的）。去重：重签失败、会话失效 20 小时内不重复；等密码、离线、自动解锁停用推一次，直到恢复或 `unlock-reset`；只有等密码和离线有恢复推送；签名证书换了每次都推。去重记录只在内存里，守护进程重启后清空。
 - 守护进程整个挂掉时发不了通知，这部分仍需宿主机侧的监控，本项目还没有提供。后台服务（`iphone-control service install` 装的 launchd 或 systemd 服务）只负责崩溃后重启，同样不报警。
+
+## Optional USB recovery and shared certificates
+
+The daemon checks the selected phone's MobileImageMounter before installing a disk image.
+Two opt-in service environment variables are available.
+
+- `IPHONE_CONTROL_PYMOBILEDEVICE3` takes an absolute path to pymobiledevice3. If the mount is missing and no explicit image directory was supplied, the daemon runs auto-mount for that UDID with a two-minute timeout. It checks the mount again before falling back to cryptexd.
+- `IPHONE_CONTROL_KEEP_CERTIFICATES=1` requires a local signing key matching the team's listed certificates. It vetoes certificate revocation during WDA renewal, including forced renewal. Devices sharing a signing identity can keep using their other apps.

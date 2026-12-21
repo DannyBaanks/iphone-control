@@ -46,6 +46,8 @@ pub const DATA_DIR: &str = "ICTL_DATA_DIR";
 pub const SOCKET: &str = "ICTL_SOCKET";
 pub const LOG: &str = "ICTL_LOG";
 pub const ANISETTE_URL: &str = "ICTL_ANISETTE_URL";
+pub const PYMOBILEDEVICE3: &str = "IPHONE_CONTROL_PYMOBILEDEVICE3";
+pub const KEEP_CERTIFICATES: &str = "IPHONE_CONTROL_KEEP_CERTIFICATES";
 pub const DDI_URL: &str = "ICTL_DDI_URL";
 pub const DDI_DIR: &str = "ICTL_DDI_DIR";
 pub const FFMPEG: &str = "ICTL_FFMPEG";
@@ -103,6 +105,8 @@ pub const ALL: &[Var] = &[
     var(SOCKET, Kind::Setting, true),
     var(LOG, Kind::Setting, true),
     var(ANISETTE_URL, Kind::Setting, true),
+    var(PYMOBILEDEVICE3, Kind::Experiment, false),
+    var(KEEP_CERTIFICATES, Kind::Experiment, false),
     var(DDI_URL, Kind::Setting, true),
     var(DDI_DIR, Kind::Setting, true),
     var(FFMPEG, Kind::Setting, false),

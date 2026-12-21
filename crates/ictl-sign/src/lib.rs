@@ -204,14 +204,21 @@ impl Session {
 
     /// 签名 .ipa：Bundle ID 改成 `<原 ID>.<团队 ID>`（免费账号不能用别人的 ID），申请描述文件，深度优先签名所有嵌套 bundle。
     /// 签好后自检（每个嵌套 bundle 都有 `_CodeSignature`、描述文件含这台手机且带 get-task-allow）。
-    pub async fn sign_ipa(&self, input: &Path, output: &Path, udid: &str) -> Result<Signed> {
+    pub async fn sign_ipa(&self, input: &Path, output: &Path, udid: &str, allow_revocation: bool) -> Result<Signed> {
         let work = std::env::temp_dir().join(format!("ictl-sign-{}", uuid::Uuid::new_v4()));
-        let result = self.sign_in(&work, input, output, udid).await;
+        let result = self.sign_in(&work, input, output, udid, allow_revocation).await;
         let _ = std::fs::remove_dir_all(&work);
         result
     }
 
-    async fn sign_in(&self, work: &Path, input: &Path, output: &Path, udid: &str) -> Result<Signed> {
+    async fn sign_in(
+        &self,
+        work: &Path,
+        input: &Path,
+        output: &Path,
+        udid: &str,
+        allow_revocation: bool,
+    ) -> Result<Signed> {
         let app = ipa::unpack(input, work)?;
         let bundles = bundle::collect_sorted(&app)?;
         let main = bundles
@@ -231,8 +238,8 @@ impl Session {
         // 证书满了要吊销旧的之前 plume 调这个回调（返回 true 继续），记下来告诉调用方
         let mut revoked_certificate = false;
         let mut on_reset = || {
-            revoked_certificate = true;
-            true
+            revoked_certificate = allow_revocation;
+            allow_revocation
         };
         let cert = CertificateIdentity::new_with_session(
             &self.inner,
